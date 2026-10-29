@@ -4,6 +4,8 @@
 
 Pi Teacher 是一个单用户、自托管的长期记忆与学习管理工具。它使用 FSRS 安排复习，提供 Card、Topic、Glossary、审批、回收站、用户画像、Embedding 和学习统计，并将 React WebUI 内嵌进 Go 服务端二进制。
 
+除了 WebUI，服务端还提供 MCP 端点，Claude Desktop、Cursor 等 MCP 客户端可以让模型直接查询卡片、提交制卡提案和复习评分。
+
 部署时只需要一个容器或一个 `pi-teacher-server` 二进制，不需要单独安装 Web 服务器或前端运行时。
 
 ## 程序预览
@@ -23,7 +25,7 @@ Pi Teacher 是一个单用户、自托管的长期记忆与学习管理工具。
 | 提案审批 | 审批开关控制 |
 | --- | --- |
 | ![提案审批](docs/ai-card-approval-required.png) | ![审批开关控制](docs/ai-card-approval-fine-toggle.png) |
-| CLI 提交的变更进入审批队列，逐条批准或驳回 | 按 Card/Topic/Glossary 与新建、修改、删除、恢复、合并分别开关审批 |
+| CLI/MCP 提交的变更进入审批队列，逐条批准或驳回 | 按 Card/Topic/Glossary 与新建、修改、删除、恢复、合并分别开关审批 |
 
 ## 快速开始：Docker Compose
 
@@ -227,6 +229,35 @@ PI_TEACHER_DB_DSN=./data/pi-teacher.db \
 ```
 
 这些本机管理命令不使用 Web Session 或 API Key。安全边界是能够执行该进程并读取数据库连接配置的操作系统用户。
+
+## 接入 MCP 客户端
+
+服务端在 `/api/mcp` 暴露 MCP（Model Context Protocol）端点，协议为 JSON-RPC 2.0 over Streamable HTTP。它把 CLI 的每条操作暴露为一个工具，模型据工具自带的入参、出参 schema 与用法描述就能完成查询卡片、查重、提案制卡、提交复习评分等操作，不需要手工维护工具清单。
+
+MCP 端点与 CLI 共用同一把 API Key，也共用同一组审批开关。开关开启时，工具提交的写操作不会直接生效，而是进入 WebUI 的提案审批队列；关闭后直接写入。
+
+先在 WebUI 的 API Key 页面新建一把 Key，再按客户端要求填写端点与凭据。以支持 Streamable HTTP 的客户端为例：
+
+```json
+{
+  "mcpServers": {
+    "pi-teacher": {
+      "url": "http://127.0.0.1:3333/api/mcp",
+      "headers": {
+        "Authorization": "Bearer ptk_xxx"
+      }
+    }
+  }
+}
+```
+
+如果客户端不支持自定义请求头，可以改用 URL 查询参数传递凭据，两种方式同时出现时以 URL 参数为准：
+
+```text
+http://127.0.0.1:3333/api/mcp?apikey=ptk_xxx
+```
+
+查询参数会把 Key 留在地址栏、历史记录与代理日志里，仅在客户端无法设置请求头时使用；配合公网访问时请务必启用 HTTPS。
 
 ## 从源码构建
 
