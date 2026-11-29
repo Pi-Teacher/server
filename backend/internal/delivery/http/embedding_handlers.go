@@ -192,6 +192,8 @@ type checkCardRequest struct {
 	Front           string `json:"front"`
 	EnableEmbedding *bool  `json:"enable_embedding"`
 	TopK            *int   `json:"top_k"`
+	// ExcludeCardID 编辑场景排除自身, 可选.
+	ExcludeCardID *int64 `json:"exclude_card_id"`
 }
 
 // checkMatchResponse 是查重候选响应体. exact 分支无 similarity.
@@ -230,8 +232,17 @@ func (s *Server) handleCheckCard(w http.ResponseWriter, r *http.Request) {
 		}
 		topK = *req.TopK
 	}
+	excludeCardID := int64(0)
+	if req.ExcludeCardID != nil {
+		if *req.ExcludeCardID <= 0 {
+			writeError(w, validationFieldError("exclude_card_id", "必须是正整数"))
+			return
+		}
+		excludeCardID = *req.ExcludeCardID
+	}
 	result, err := s.Embedding.Check(r.Context(), appsvc.CheckInput{
 		Front:           req.Front,
+		ExcludeCardID:   excludeCardID,
 		EnableEmbedding: req.EnableEmbedding == nil || *req.EnableEmbedding,
 		TopK:            topK,
 	})

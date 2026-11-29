@@ -316,7 +316,10 @@ func (s *EmbeddingService) FinalizeIfIdle(ctx context.Context) {
 
 // CheckInput 是一次查重请求的已解码参数.
 type CheckInput struct {
-	Front           string
+	Front string
+	// ExcludeCardID 非零时排除该卡: 编辑场景查重时跳过自身,
+	// 否则已存在卡必然与自身 exact 命中. 0 表示不排除.
+	ExcludeCardID   int64
 	EnableEmbedding bool
 	// TopK 为 0 时取默认值, 上限 maxCheckTopK.
 	TopK int
@@ -348,23 +351,25 @@ type CheckResult struct {
 // exact 未命中且 enable_embedding=true 时才生成查询向量, 遍历 ready 卡
 // 计算 cosine top-K. 此时相似度能力未开放返回 409 similarity_disabled,
 // 查询向量生成失败返回 503 embedding_unavailable.
+// ExcludeCardID 非零时两个分支都跳过该卡 (编辑场景排除自身).
 func (s *EmbeddingService) Check(ctx context.Context, input CheckInput) (*CheckResult, error) {
 	front, err := validateContent("front", input.Front)
 	if err != nil {
 		return nil, err
 	}
-	exact, err := s.checkExact(ctx, front)
+	exact, err := s.checkExact(ctx, front, input.ExcludeCardID)
 	if err != nil {
 		return nil, err
 	}
 	if len(exact.Matches) > 0 || !input.EnableEmbedding {
 		return exact, nil
 	}
-	return s.checkSemantic(ctx, front, normalizeTopK(input.TopK))
+	return s.checkSemantic(ctx, front, input.ExcludeCardID, normalizeTopK(input.TopK))
 }
 
 // checkExact 用指纹索引跨全部正常 Card 召回, 并在 Go 中完整复核.
-func (s *EmbeddingService) checkExact(ctx context.Context, front string) (*CheckResult, error) {
+// excludeCardID 非零时跳过该卡 (编辑场景排除自身).
+func (s *EmbeddingService) checkExact(ctx context.Context, front string, excludeCardID int64) (*CheckResult, error) {
 	canonical := card.CanonicalFront(front)
 	candidates, err := s.cards.FindExactCandidates(ctx, card.FrontFingerprint(front))
 	if err != nil {
@@ -372,6 +377,9 @@ func (s *EmbeddingService) checkExact(ctx context.Context, front string) (*Check
 	}
 	matches := make([]CheckMatch, 0, len(candidates))
 	for _, c := range candidates {
+		if c.ID == excludeCardID {
+			continue
+		}
 		if card.CanonicalFront(c.Front) != canonical {
 			continue
 		}
@@ -383,7 +391,8 @@ func (s *EmbeddingService) checkExact(ctx context.Context, front string) (*Check
 }
 
 // checkSemantic 生成查询向量后对 ready 卡算 cosine 取 top-K.
-func (s *EmbeddingService) checkSemantic(ctx context.Context, front string, topK int) (*CheckResult, error) {
+// excludeCardID 非零时跳过该卡 (编辑场景排除自身).
+func (s *EmbeddingService) checkSemantic(ctx context.Context, front string, excludeCardID int64, topK int) (*CheckResult, error) {
 	coverage, err := s.coverage(ctx)
 	if err != nil {
 		return nil, err
@@ -407,6 +416,9 @@ func (s *EmbeddingService) checkSemantic(ctx context.Context, front string, topK
 	}
 	scored := make([]CheckMatch, 0, len(candidates))
 	for _, c := range candidates {
+		if c.ID == excludeCardID {
+			continue
+		}
 		vec, err := embedding.Decode(c.Embedding)
 		if err != nil {
 			// 单条向量损坏不应让整个查重失败: 跳过并继续.

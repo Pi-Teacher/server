@@ -11,6 +11,8 @@ import { Button } from '../../components/ui/Button';
 interface CardCheckPanelProps {
   front: string;
   enableEmbedding: boolean;
+  /** 编辑模式传入卡 ID, 查重时排除自身. */
+  excludeCardId?: number;
   disabled?: boolean;
 }
 
@@ -74,6 +76,7 @@ const MatchItem: React.FC<{ match: CardCheckMatch; semantic: boolean }> = ({ mat
 export const CardCheckPanel: React.FC<CardCheckPanelProps> = ({
   front,
   enableEmbedding,
+  excludeCardId,
   disabled = false
 }) => {
   const checkMutation = useMutation(checkCardMutationOptions());
@@ -87,7 +90,8 @@ export const CardCheckPanel: React.FC<CardCheckPanelProps> = ({
       enableEmbedding,
       ...(enableEmbedding && topK.trim() !== '' && Number.isInteger(parsedTopK)
         ? { topK: parsedTopK }
-        : {})
+        : {}),
+      ...(excludeCardId === undefined ? {} : { excludeCardId })
     });
   };
 

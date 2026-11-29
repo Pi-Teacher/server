@@ -84,6 +84,8 @@ export interface CheckCardInput {
   front: string;
   enableEmbedding: boolean;
   topK?: number;
+  /** 编辑场景排除自身, 否则已存在卡必然与自身重复. */
+  excludeCardId?: number;
 }
 
 export interface TrashCardInput {
@@ -206,7 +208,8 @@ export const checkCard = (input: CheckCardInput): Promise<CardCheckResponse> =>
     body: {
       front: input.front,
       enable_embedding: input.enableEmbedding,
-      ...(input.topK === undefined ? {} : { top_k: input.topK })
+      ...(input.topK === undefined ? {} : { top_k: input.topK }),
+      ...(input.excludeCardId === undefined ? {} : { exclude_card_id: input.excludeCardId })
     }
   });
 

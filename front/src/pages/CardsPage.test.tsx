@@ -504,7 +504,8 @@ describe('CardsPage', () => {
     expect(checkBody).toEqual({
       front: 'Go slice 的底层结构是什么?',
       enable_embedding: true,
-      top_k: 5
+      top_k: 5,
+      exclude_card_id: 101
     });
     expect(screen.getByDisplayValue('Go slice 的底层结构是什么?')).toBeInTheDocument();
   });

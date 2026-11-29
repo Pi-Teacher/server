@@ -402,6 +402,73 @@ func TestFifthBatchCheckExact(t *testing.T) {
 	}
 }
 
+// TestFifthBatchCheckExcludeSelf 覆盖编辑场景查重排除自身:
+// exclude_card_id 命中时 exact 与 semantic 都不返回该卡;
+// 不传时行为不变; 非法值返回 400.
+func TestFifthBatchCheckExcludeSelf(t *testing.T) {
+	ts := newTestServer(t)
+	csrf := ts.login()
+
+	cardA := createCardWeb(t, ts, csrf, nil, "goroutine 是什么?", "轻量线程")
+	createCardWeb(t, ts, csrf, nil, "channel 是什么?", "通信机制")
+	drainWorker(t, ts)
+	if !statusEmbedding(t, ts).SimilarityEnabled {
+		t.Fatal("precondition: similarity should be enabled")
+	}
+
+	check := func(body map[string]any, key string) checkResponseLite {
+		t.Helper()
+		resp := ts.do(http.MethodPost, "/api/web/cards/check", body,
+			map[string]string{"X-CSRF-Token": csrf})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("check %s = %d, want 200", key, resp.StatusCode)
+		}
+		var out checkResponseLite
+		decodeBody(t, resp, &out)
+		return out
+	}
+
+	// 对照: 不排除时自身 exact 命中.
+	out := check(map[string]any{"front": "goroutine 是什么?"}, "no-exclude")
+	if out.MatchType != "exact" || len(out.Matches) != 1 || out.Matches[0].ID != cardA.ID {
+		t.Fatalf("no-exclude result = %+v, want exact self", out)
+	}
+
+	// 编辑场景: 排除自身后不再 exact 命中, 落入 semantic 分支且不含自身.
+	out = check(map[string]any{
+		"front": "goroutine 是什么?", "enable_embedding": true, "exclude_card_id": cardA.ID,
+	}, "exclude-exact")
+	if out.MatchType != "semantic" {
+		t.Fatalf("exclude result = %+v, want semantic", out)
+	}
+	for _, m := range out.Matches {
+		if m.ID == cardA.ID {
+			t.Fatalf("exclude result contains self: %+v", out.Matches)
+		}
+	}
+
+	// 精确分支同样生效: 只排除自身时 exact 结果不含该卡.
+	createCardWeb(t, ts, csrf, nil, "goroutine 是什么?", "重复卡")
+	out = check(map[string]any{
+		"front": "goroutine 是什么?", "enable_embedding": false, "exclude_card_id": cardA.ID,
+	}, "exclude-plain")
+	if out.MatchType != "exact" {
+		t.Fatalf("exclude-plain result = %+v, want exact", out)
+	}
+	if len(out.Matches) != 1 || out.Matches[0].ID == cardA.ID {
+		t.Fatalf("exclude-plain matches = %+v, want only the other card", out.Matches)
+	}
+
+	// 非法值返回 400.
+	resp := ts.do(http.MethodPost, "/api/web/cards/check", map[string]any{
+		"front": "x", "exclude_card_id": 0,
+	}, map[string]string{"X-CSRF-Token": csrf})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("exclude_card_id=0 = %d, want 400", resp.StatusCode)
+	}
+	resp.Body.Close()
+}
+
 // TestFifthBatchCheckSemantic 覆盖语义查重:
 // 相似度关闭时 409 similarity_disabled (带 coverage); 开放后返回 top-K.
 func TestFifthBatchCheckSemantic(t *testing.T) {

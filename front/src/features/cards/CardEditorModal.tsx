@@ -342,6 +342,7 @@ export const CardEditorModal: React.FC<CardEditorModalProps> = ({
         <CardCheckPanel
           front={values.front}
           enableEmbedding={values.enableEmbedding}
+          excludeCardId={mode === 'edit' && cardId !== null ? cardId : undefined}
           disabled={isSubmitting}
         />
 
